@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -218,7 +219,14 @@ func (e *Engine) RequestHuman(ctx context.Context, runID string, kind core.Inbox
 		if timelineKind == "" {
 			timelineKind = "note"
 		}
-		e.timeline(ctx, wi.ID, timelineKind, r.ID, actor, map[string]any{"inbox_id": it.ID, "kind": kind, "title": title, "body": truncate(body, 4000)})
+		data := map[string]any{"inbox_id": it.ID, "kind": kind, "title": title, "body": truncate(body, 4000)}
+		if kind == core.InboxApproval {
+			// The resolution restores the stage the work item had before
+			// awaiting_approval. The timeline is stored as JSON, so the
+			// event carries the stage instead of a table column.
+			data["stage_before"] = wi.Stage
+		}
+		e.timeline(ctx, wi.ID, timelineKind, r.ID, actor, data)
 
 		var text strings.Builder
 		noticeKind := "update"
@@ -355,6 +363,7 @@ func (e *Engine) ResolveInbox(ctx context.Context, inboxID, resolution, actor st
 	if err != nil {
 		return err
 	}
+	e.restoreApprovalStage(ctx, it, actor)
 	if it.RunID == "" || !resumesRun(it) {
 		return nil
 	}
@@ -374,6 +383,72 @@ func (e *Engine) ResolveInbox(ctx context.Context, inboxID, resolution, actor st
 		e.recordAnswer(ctx, it.ID, it.RunID, msg)
 	}
 	return nil
+}
+
+// restoreApprovalStage moves a work item back to the stage it had before an
+// approval request, once the approval resolved. It runs after the resolution
+// transaction commits, outside e.Atomic, because setStage takes the work item
+// lock and does its own atomic retry. A failure is logged: the resolution
+// still stands. A stage that the agent set meanwhile is never overwritten.
+func (e *Engine) restoreApprovalStage(ctx context.Context, it *core.InboxItem, actor string) {
+	if it.Kind != core.InboxApproval || it.WorkItemID == "" {
+		return
+	}
+	wi, err := e.store.GetWorkItem(ctx, it.WorkItemID)
+	if err != nil {
+		e.log.Warn("read work item to restore approval stage", "inbox_id", it.ID, "work_item_id", it.WorkItemID, "err", err)
+		return
+	}
+	if wi.Stage != core.StageAwaitingApproval {
+		// The agent moved on, or the work item is already closed.
+		return
+	}
+	prior, ok := e.approvalStageBefore(ctx, it)
+	if !ok {
+		return
+	}
+	if err := e.setStage(ctx, wi.ID, prior, actor, "approval resolved", true); err != nil {
+		e.log.Warn("restore stage after approval", "inbox_id", it.ID, "work_item_id", wi.ID, "stage", prior, "err", err)
+	}
+}
+
+// approvalStageBefore returns the stage recorded in the approval_requested
+// event of it. That is the stage of the work item before awaiting_approval.
+// An event without a usable stage_before (an approval from before the field
+// existed) gives ok=false.
+func (e *Engine) approvalStageBefore(ctx context.Context, it *core.InboxItem) (core.Stage, bool) {
+	events, err := e.store.ListWorkItemEvents(ctx, it.WorkItemID)
+	if err != nil {
+		e.log.Warn("list work item events for approval stage", "inbox_id", it.ID, "work_item_id", it.WorkItemID, "err", err)
+		return "", false
+	}
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
+		if ev.Kind != "approval_requested" {
+			continue
+		}
+		var data struct {
+			InboxID     string     `json:"inbox_id"`
+			StageBefore core.Stage `json:"stage_before"`
+		}
+		if err := json.Unmarshal(ev.Data, &data); err != nil || data.InboxID != it.ID {
+			continue
+		}
+		switch {
+		case data.StageBefore == "":
+			e.log.Debug("approval has no stage before", "inbox_id", it.ID)
+		case !ValidStage(data.StageBefore):
+			e.log.Warn("approval has an invalid stage before", "inbox_id", it.ID, "stage", data.StageBefore)
+		case data.StageBefore.Terminal():
+			e.log.Debug("approval stage before is terminal", "inbox_id", it.ID, "stage", data.StageBefore)
+		case data.StageBefore == core.StageAwaitingApproval:
+			e.log.Debug("approval stage before is awaiting_approval", "inbox_id", it.ID)
+		default:
+			return data.StageBefore, true
+		}
+		return "", false
+	}
+	return "", false
 }
 
 // resumesRun reports whether resolving it sends the resolution to the run as
