@@ -1,0 +1,153 @@
+# Values for a single-server Open Factory install on k3s (bare metal).
+#
+# This is the no-HA path: one server replica, SQLite on a local-path volume and
+# the built-in file:// object store on the same volume. See README.md and
+# ../../docs/self-hosting/bare-metal.md.
+#
+# Replace every value marked "placeholder" before the install. Run
+# deploy/baremetal/bootstrap.sh first to prepare k3s and Calico.
+
+image:
+  # Placeholder: your Zot registry path for the server and worker image.
+  repository: registry.example.com/openfactory/openfactory
+  # Keep in step with the chart appVersion and with the other images below.
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# Placeholder: a docker-registry Secret in the release namespace. The sandbox
+# namespace needs its own copy of the same Secret. See README.md.
+imagePullSecrets:
+  - name: zot-pull-secret
+
+# Placeholder: a Secret in the release namespace with OF_SECRET_KEY and
+# OF_OBJECT_STORE_SIGNING_KEY. The runbook creates it. The chart loads every
+# OF_* key from it, so the key is not repeated in this file. Back up the Secret
+# with the data volume: without it, stored secrets cannot be decrypted.
+existingSecret: openfactory-env
+
+database:
+  mode: sqlite
+  sqlite:
+    persistence:
+      enabled: true
+      size: 50Gi
+      # k3s local-path provisioner. The volume stays on one node.
+      storageClass: local-path
+      accessModes: [ReadWriteOnce]
+
+server:
+  # SQLite mode requires exactly one replica.
+  replicaCount: 1
+  # Placeholder: the public host name. It must match the ingress host below.
+  publicURL: https://factories.example.com
+  # Empty: sandbox Pods use the server Service in the release namespace.
+  internalURL: ""
+
+objectStore:
+  # Empty: local disk in the data directory, on the database PVC. Presigned
+  # links are signed with OF_OBJECT_STORE_SIGNING_KEY from existingSecret.
+  url: ""
+  # 90 days.
+  retention: "2160h"
+
+runner:
+  # Placeholder: the same release tag, copied to your registry.
+  image: registry.example.com/openfactory/openfactory:0.1.0
+  claudeToolImage: registry.example.com/openfactory/tool-claude:0.1.0
+  codexToolImage: registry.example.com/openfactory/tool-codex:0.1.0
+
+sandbox:
+  namespace: openfactory-sandboxes
+  # Create the namespace before the install (the runbook and bootstrap.sh do),
+  # then label it privileged: the egress-lock init container needs NET_ADMIN,
+  # which the restricted and baseline Pod Security levels refuse. Keeping the
+  # namespace outside the chart preserves the label on upgrade.
+  createNamespace: false
+  image: registry.example.com/openfactory/sandbox:0.1.0
+  k8s:
+    # Size limit of the per-sandbox workspace emptyDir.
+    workspaceSizeLimit: 20Gi
+    # Calico enforces NetworkPolicy. "require" fails a restricted run unless
+    # the startup probe showed enforcement.
+    networkPolicy:
+      check: probe
+      enforcement: require
+    egressProxy:
+      # The server image holds the openfactory binary used by the proxy.
+      sidecarImage: registry.example.com/openfactory/openfactory:0.1.0
+      # iptables closes the direct path on ports 80 and 443 next to the
+      # sidecar. The NET_ADMIN init container needs the privileged namespace.
+      lock: iptables
+  # Merged into every sandbox Pod. Do not add metadata here: the backend sets
+  # labels and annotations itself.
+  podTemplate: |
+    automountServiceAccountToken: false
+    enableServiceLinks: false
+    imagePullSecrets:
+      - name: zot-pull-secret
+    # Optional: pin sandboxes to dedicated nodes. Label those nodes
+    # openfactory.dev/sandbox=true and taint them with the same key, then
+    # uncomment this block. Leave it commented for a single-node install.
+    # nodeSelector:
+    #   openfactory.dev/sandbox: "true"
+    # tolerations:
+    #   - key: openfactory.dev/sandbox
+    #     operator: Equal
+    #     value: "true"
+    #     effect: NoSchedule
+    containers:
+      - name: sandbox
+        resources:
+          requests:
+            cpu: "1"
+            memory: 2Gi
+          limits:
+            cpu: "4"
+            memory: 8Gi
+
+ingress:
+  enabled: true
+  # k3s ships Traefik and ServiceLB.
+  className: traefik
+  annotations:
+    # Placeholder: the name of your cert-manager ClusterIssuer.
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: factories.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    # cert-manager creates this Secret from the issuer above.
+    - secretName: openfactory-tls
+      hosts:
+        - factories.example.com
+
+oidc:
+  # Register a client for https://factories.example.com/auth/oidc/callback
+  # before the install, or set enabled: false and bootstrap an admin instead.
+  enabled: true
+  # Placeholder: your identity provider issuer URL.
+  issuer: https://sso.example.com
+  # Placeholder: the client ID registered with the identity provider.
+  clientID: openfactory
+  # Leave empty for a PKCE public client. For a confidential client, put the
+  # secret in the Secret named below; do not put the value in this file.
+  clientSecret: ""
+  # Placeholder: the Secret that the runbook creates with the key below.
+  existingSecret: openfactory-oidc
+  existingSecretKey: client-secret
+  redirectURL: ""
+  scopes: "openid,profile,email"
+  # Empty allows any email domain. Set your domain to restrict sign-in.
+  allowedDomains: ""
+  groupsClaim: groups
+  adminGroups: ""
+  editorGroups: ""
+  defaultRole: user
+  displayName: Single sign-on
+
+worker:
+  # The server creates sandbox Jobs itself. Enable a worker only for a separate
+  # cluster or node pool.
+  enabled: false

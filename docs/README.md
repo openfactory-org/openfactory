@@ -40,6 +40,7 @@ Open Factory is an open-source, self-hosted system that turns issues, chat messa
 |---|---|
 | [Self-hosting overview](self-hosting/README.md) | Install paths, topology, database modes and sandbox backends. |
 | [Kubernetes](self-hosting/kubernetes.md) | The Helm chart (SQLite and PostgreSQL modes) and the `kubernetes` sandbox backend. [Quick install](self-hosting/kubernetes.md#quick-install) is one `helm install` with no values file, for small teams (for example k3s on one VM). Until the first release publishes the OCI chart, install the in-repo chart `deploy/helm/openfactory`. |
+| [Bare metal](self-hosting/bare-metal.md) | k3s install with Calico, Zot, local SQLite and local object storage, plus backup, restore and upgrade notes. |
 | [Configuration](self-hosting/configuration.md) | Every setting of `openfactory serve` and `openfactory worker`. |
 | [Object storage](self-hosting/object-storage.md) | Snapshots, artifacts and attachments in S3, GCS, Azure Blob or local disk. |
 | [OIDC login](self-hosting/oidc.md) | Single sign-on and role mapping. |

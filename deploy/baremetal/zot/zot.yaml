@@ -1,0 +1,174 @@
+# Minimal single-node Zot registry for a bare-metal Open Factory install.
+# Replace registry.example.com before use. See README.md for the steps that
+# are not in this manifest (htpasswd Secret, pull secrets, image mirroring).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zot
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-config
+  namespace: zot
+data:
+  config.yaml: |
+    distSpecVersion: 1.1.1
+    storage:
+      rootDirectory: /var/lib/registry
+      gc: true
+      gcDelay: 1h
+      gcInterval: 24h
+    http:
+      address: 0.0.0.0
+      port: "5000"
+      auth:
+        htpasswd:
+          path: /etc/zot/htpasswd
+    log:
+      level: info
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-data
+  namespace: zot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zot
+  namespace: zot
+  labels:
+    app.kubernetes.io/name: zot
+spec:
+  replicas: 1
+  strategy:
+    # The volume is ReadWriteOnce and only one replica may mount it.
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: zot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zot
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: zot
+          # Pinned placeholder. Replace v2.1.23 with the Zot release you verified.
+          image: ghcr.io/project-zot/zot-linux-amd64:v2.1.23
+          imagePullPolicy: IfNotPresent
+          args:
+            - serve
+            - /etc/zot/config.yaml
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+          # /v2/ answers 401 when htpasswd auth is enabled, and a probe treats
+          # 401 as a failure. Zot exposes /livez and /readyz without auth.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/zot/config.yaml
+              subPath: config.yaml
+              readOnly: true
+            - name: htpasswd
+              mountPath: /etc/zot/htpasswd
+              subPath: htpasswd
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/registry
+      volumes:
+        - name: config
+          configMap:
+            name: zot-config
+        - name: htpasswd
+          # Created by the operator, never from this repository.
+          secret:
+            secretName: zot-htpasswd
+        - name: data
+          persistentVolumeClaim:
+            claimName: zot-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot
+  namespace: zot
+  labels:
+    app.kubernetes.io/name: zot
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: zot
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: zot
+  namespace: zot
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - registry.example.com
+      secretName: zot-tls
+  rules:
+    - host: registry.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: zot
+                port:
+                  number: 5000

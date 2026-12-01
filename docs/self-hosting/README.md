@@ -7,6 +7,7 @@ Open Factory is one Go binary, `openfactory`, that runs on your Kubernetes clust
 | Page | Content |
 |---|---|
 | [Kubernetes](kubernetes.md) | Helm install, quick install, pod template, RBAC, sandbox images. |
+| [Bare metal](bare-metal.md) | k3s, Calico, Zot and local storage without a cloud provider. |
 | [Configuration](configuration.md) | Every environment variable and flag. |
 | [Workers](workers.md) | Remote workers that run sandboxes in another cluster or network. |
 | [Object storage](object-storage.md) | Local disk, S3, GCS and Azure Blob. |
@@ -23,6 +24,7 @@ Open Factory is one Go binary, `openfactory`, that runs on your Kubernetes clust
 |---|---|---|
 | Helm chart on Kubernetes | Platform teams. The main supported install. | [Kubernetes](kubernetes.md) |
 | Helm chart in SQLite mode, no values file | Small teams with a cluster, for example k3s on one VM. | [Quick install](kubernetes.md#quick-install) |
+| k3s on bare metal | Small teams without a cloud account. One server, SQLite and local object storage. | [Bare metal](bare-metal.md) |
 | `openfactory serve` with `OF_DEV=true` | Evaluation on a laptop. | [Quickstart](../quickstart.md) |
 | `make local-up` on OrbStack or kind | Tests of Open Factory itself. **Not for production.** | [Local testing](local-testing.md) |
 
