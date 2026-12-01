@@ -67,7 +67,7 @@ function WorkRow({ wi, fid, showStage = true }: { wi: WorkItem; fid: string; sho
     <li>
       <div className="list-row">
         <StatusIcon state={wi.stage} />
-        <Link to={fpath(fid, `work/${wi.id}`)} className="row-title" data-row style={{ color: "inherit" }}>
+        <Link to={fpath(fid, `work/${wi.id}`)} className="row-title" data-row style={{ color: "inherit" }} title={wi.title || undefined}>
           {wi.title || shortID(wi.id)}
         </Link>
         <span className="row-meta">
@@ -585,6 +585,7 @@ export function WorkItemPage() {
             <PageHeader
               display
               title={wi.title || shortID(wi.id)}
+              titleTooltip={wi.title || undefined}
               crumbs={[
                 { label: f.name, to: fpath(f) },
                 { label: "Work items", to: fpath(f, "work") },
