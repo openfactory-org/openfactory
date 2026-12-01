@@ -111,7 +111,7 @@ Send a work item to the foreman. `-f` streams the transcript:
 The command prints the run ID, the work item ID and the dashboard link. To follow the work:
 
 - In the dashboard, select the factory. The **Work** page shows the work item, its stage and its runs.
-- Use `openfactory run list` and `openfactory run logs <run> -f`.
+- Use `openfactory run list` and `openfactory run logs <run> -f`. Add `-o json` for scripts: `run logs -o json` prints an array, or JSONL with `--follow`; `inbox list -o json` prints an array, and an empty inbox is `[]`.
 
 If the foreman asks a question or requests an approval, the item appears in the **Inbox**. Answer in the dashboard, or with `openfactory inbox list` and `openfactory inbox resolve <id> <resolution>`. The foreman gets the answer as a follow-up message.
 

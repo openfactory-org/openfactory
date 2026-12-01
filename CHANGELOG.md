@@ -21,4 +21,10 @@ First public release.
 - Quality: scorers, benchmarks, self-improvement proposals, and dashboard metrics for autonomy, cycle time and cost.
 - Interfaces: the dashboard and inbox, the versioned REST API (`/api/v1`) with an OpenAPI spec, a Go SDK and the Factory MCP bridge for local coding agents.
 
+### Fixed
+
+- Resolving an approval restores the work-item stage that was active when the approval was requested, instead of leaving the item in `awaiting_approval`.
+- `openfactory inbox list -o json` prints `[]` for an empty inbox, and `openfactory run logs -o json` prints structured JSON (JSONL with `--follow`).
+- Dashboard work-item and run titles show the full text on hover when the row truncates it.
+
 [Unreleased]: https://github.com/openfactory-org/openfactory/commits/main

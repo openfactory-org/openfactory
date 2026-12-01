@@ -140,7 +140,7 @@ Every run gets an MCP server named `factory` at `${OF_PUBLIC_URL}/mcp/run/{runId
 | `follow_up_agent` | Sends a message (`run_id`, `message`) to one of the caller's child runs, also a finished one. The child continues its conversation. |
 | `send_message` | Sends a message (`run_id`, `text`) to an active run of the same work item. See [Messages between runs](#messages-between-runs). |
 | `ask_human` | Asks the requester a question (`question`, optional `context`, `options`, `multi_select`, `recommended_option`). The answer arrives as a follow-up message. |
-| `request_approval` | Requests an approval (`title`, `summary`, optional `links` and `options`). Moves the work item to `awaiting_approval`. |
+| `request_approval` | Requests an approval (`title`, `summary`, optional `links` and `options`). Moves the work item to `awaiting_approval`; resolving the approval restores the previous stage. |
 | `post_update` | Posts a progress update where the work started (`text`, `kind`: `update` (default), `handoff` or `error`). |
 | `set_stage` | Sets the work item stage (`stage`, optional `note`). |
 | `link_pull_request` | Attaches a pull request (`url`, optional `repo`, `number`, `branch`, `forge`, `state`). The engine also attaches it to the linked tracker issues and sets them to in review. |
