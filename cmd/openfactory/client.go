@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -293,9 +294,11 @@ func newDispatchCmd(g *globals, use, short string) *cobra.Command {
 			if g.json() && !follow {
 				return emit(cmd.OutOrStdout(), r)
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Started run %s (work item %s)\n%s\n", r.RunID, r.WorkItemID, r.RunURL)
+			if !g.json() {
+				fmt.Fprintf(cmd.OutOrStdout(), "Started run %s (work item %s)\n%s\n", r.RunID, r.WorkItemID, r.RunURL)
+			}
 			if follow {
-				return streamLogs(ctx, cmd.OutOrStdout(), c, r.RunID, true)
+				return streamLogs(ctx, cmd.OutOrStdout(), c, r.RunID, true, g.json())
 			}
 			return nil
 		},
@@ -424,12 +427,15 @@ func newRunCmd(g *globals) *cobra.Command {
 	var follow bool
 	logs := &cobra.Command{
 		Use: "logs <run>", Short: "Print a run's transcript", Args: cobra.ExactArgs(1),
+		Long: `Print a run's transcript. With -o json and without --follow, prints one
+JSON array of messages. With --follow, prints newline-delimited JSON messages
+as they arrive and a final {"run_id":"...","state":"..."} object.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := g.client()
 			if err != nil {
 				return err
 			}
-			return streamLogs(cmd.Context(), cmd.OutOrStdout(), c, args[0], follow)
+			return streamLogs(cmd.Context(), cmd.OutOrStdout(), c, args[0], follow, g.json())
 		},
 	}
 	logs.Flags().BoolVarP(&follow, "follow", "f", false, "keep streaming until the run finishes its turn")
@@ -447,9 +453,11 @@ func newRunCmd(g *globals) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Follow-up queued for %s (%s)\n", r.RunID, r.State)
+			if !g.json() || !fuFollow {
+				fmt.Fprintf(cmd.OutOrStdout(), "Follow-up queued for %s (%s)\n", r.RunID, r.State)
+			}
 			if fuFollow {
-				return streamLogs(cmd.Context(), cmd.OutOrStdout(), c, r.RunID, true)
+				return streamLogs(cmd.Context(), cmd.OutOrStdout(), c, r.RunID, true, g.json())
 			}
 			return nil
 		},
@@ -475,20 +483,36 @@ func newRunCmd(g *globals) *cobra.Command {
 }
 
 // streamLogs prints run messages; with follow it polls until the run is idle or finished.
-func streamLogs(ctx context.Context, w io.Writer, c *sdk.Client, runID string, follow bool) error {
+// With jsonOut and follow it prints one JSON message per line and a final
+// runLogEnd object; without follow it prints one JSON array of messages.
+func streamLogs(ctx context.Context, w io.Writer, c *sdk.Client, runID string, follow, jsonOut bool) error {
 	var after int64
+	var all []sdk.RunMessage
 	for {
 		msgs, err := c.Runs.Messages(ctx, runID, after)
 		if err != nil {
 			return err
 		}
+		if jsonOut && !follow {
+			all = append(all, msgs...)
+		}
 		for _, m := range msgs {
-			printMessage(w, m)
+			if !jsonOut || follow {
+				if err := printMessageAs(w, m, jsonOut); err != nil {
+					return err
+				}
+			}
 			if m.Seq > after {
 				after = m.Seq
 			}
 		}
 		if !follow {
+			if jsonOut {
+				if all == nil {
+					all = []sdk.RunMessage{}
+				}
+				return emit(w, all)
+			}
 			return nil
 		}
 		r, err := c.Runs.Get(ctx, runID)
@@ -499,8 +523,13 @@ func streamLogs(ctx context.Context, w io.Writer, c *sdk.Client, runID string, f
 			// Drain anything written after the last poll.
 			if msgs, err := c.Runs.Messages(ctx, runID, after); err == nil {
 				for _, m := range msgs {
-					printMessage(w, m)
+					if err := printMessageAs(w, m, jsonOut); err != nil {
+						return err
+					}
 				}
+			}
+			if jsonOut {
+				return writeJSONLine(w, runLogEnd{RunID: runID, State: r.State})
 			}
 			fmt.Fprintf(w, "-- run %s is %s\n", runID, r.State)
 			return nil
@@ -511,6 +540,25 @@ func streamLogs(ctx context.Context, w io.Writer, c *sdk.Client, runID string, f
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// runLogEnd is the final JSONL object of run logs --follow -o json.
+type runLogEnd struct {
+	RunID string `json:"run_id"`
+	State string `json:"state"`
+}
+
+// writeJSONLine writes v as one compact JSON line (JSONL).
+func writeJSONLine(w io.Writer, v any) error {
+	return json.NewEncoder(w).Encode(v)
+}
+
+func printMessageAs(w io.Writer, m sdk.RunMessage, jsonOut bool) error {
+	if jsonOut {
+		return writeJSONLine(w, m)
+	}
+	printMessage(w, m)
+	return nil
 }
 
 func printMessage(w io.Writer, m sdk.RunMessage) {
@@ -627,6 +675,9 @@ func newInboxCmd(g *globals) *cobra.Command {
 				return err
 			}
 			if g.json() {
+				if items == nil {
+					items = []sdk.InboxItem{}
+				}
 				return emit(cmd.OutOrStdout(), items)
 			}
 			rows := make([][]string, 0, len(items))

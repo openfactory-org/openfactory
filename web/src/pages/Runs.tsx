@@ -37,6 +37,11 @@ export function blockedLabel(reason: string): string {
   return `waiting: ${reason.replace(/_/g, " ")}`;
 }
 
+/** The full text of a run row title, or empty when only the ID fallback is available. */
+function runRowTitle(run: Run): string {
+  return (run.title && run.title !== run.agent_name ? run.title : "") || firstLine(run.prompt) || run.name || "";
+}
+
 export function RunTable({ runs }: { runs: Run[] }) {
   if (runs.length === 0)
     return (
@@ -52,8 +57,8 @@ export function RunTable({ runs }: { runs: Run[] }) {
             <span style={{ paddingLeft: `${depth * 20}px`, display: "inline-flex" }}>
               <StatusIcon state={run.state} />
             </span>
-            <Link to={`/runs/${encodeURIComponent(run.run_id)}`} className="row-title" data-row style={{ color: "inherit" }}>
-              {(run.title && run.title !== run.agent_name ? run.title : "") || firstLine(run.prompt) || run.name || shortID(run.run_id)}
+            <Link to={`/runs/${encodeURIComponent(run.run_id)}`} className="row-title" data-row style={{ color: "inherit" }} title={runRowTitle(run) || undefined}>
+              {runRowTitle(run) || shortID(run.run_id)}
             </Link>
             <span className="row-meta">
               {run.state === "BLOCKED" && run.blocked_reason && <span className="state-label">{blockedLabel(run.blocked_reason)}</span>}

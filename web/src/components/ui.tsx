@@ -18,6 +18,7 @@ export const NAV_TOGGLE_EVENT = "of:toggle-nav";
  */
 export function PageHeader({
   title,
+  titleTooltip,
   subtitle,
   crumbs,
   actions,
@@ -25,6 +26,8 @@ export function PageHeader({
   docTitle,
 }: {
   title: ReactNode;
+  /** Full text for the title tooltip when the title can truncate. Omit for an ID fallback or empty title. */
+  titleTooltip?: string;
   subtitle?: ReactNode;
   crumbs?: { label: string; to: string }[];
   actions?: ReactNode;
@@ -49,13 +52,21 @@ export function PageHeader({
               ))}
             </nav>
           )}
-          {display ? <span className="truncate muted" aria-hidden="true">{typeof title === "string" ? title : null}</span> : <h1>{title}</h1>}
+          {display ? (
+            <span className="truncate muted" aria-hidden="true" title={titleTooltip}>
+              {typeof title === "string" ? title : null}
+            </span>
+          ) : (
+            <h1 title={titleTooltip}>{title}</h1>
+          )}
         </div>
         {actions && <div className="actions">{actions}</div>}
       </header>
       {display ? (
         <div className="page-head">
-          <h1 className="page-title">{title}</h1>
+          <h1 className="page-title" title={titleTooltip}>
+            {title}
+          </h1>
           {subtitle && <div className="page-meta">{subtitle}</div>}
         </div>
       ) : (
